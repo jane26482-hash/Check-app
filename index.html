@@ -1,0 +1,149 @@
+﻿```react
+import React, { useState, useEffect } from 'react';
+import { AlertCircle, CheckCircle, Clock, FileWarning, MapPin, Plus, Search, Trash2, Edit, Camera, X, Home, User, Calendar as CalendarIcon, ClipboardList, ChevronLeft, ChevronRight } from 'lucide-react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, onAuthStateChanged, signInAnonymously } from 'firebase/auth';
+import { getFirestore, collection, doc, getDoc, setDoc, onSnapshot, addDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+
+
+// 1. Firebase 설정
+const firebaseConfig = {
+  apiKey: "AIzaSyAoVGRAKKfCr-IEh7s4HVCc8r5wpeWUv0Q",
+  authDomain: "check-calendar-app-2fd92.firebaseapp.com",
+  projectId: "check-calendar-app-2fd92",
+  storageBucket: "check-calendar-app-2fd92.firebasestorage.app",
+  messagingSenderId: "762125584592",
+  appId: "1:762125584592:web:ed057de6598f8e9bb476d5",
+  measurementId: "G-CK69NSE8TX"
+};
+
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+
+// 2. 상수 및 데이터 관리
+const CATEGORIES = ['경기 중 시설 VOC', '일일 화재점검', '일일 안전 및 시설 점검'];
+const TRADES = ['전기', '소방', '기계', '건축', '안전'];
+const STATUSES = ['조치 예정', '조치 중', '조치 완료'];
+
+
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [userProfile, setUserProfile] = useState(null);
+  const [reports, setReports] = useState([]);
+  const [activeTab, setActiveTab] = useState('voc');
+  const [currentView, setCurrentView] = useState('loading');
+  const [selectedReport, setSelectedReport] = useState(null);
+
+
+  useEffect(() => {
+    signInAnonymously(auth);
+    onAuthStateChanged(auth, async (u) => {
+      setUser(u);
+      if (u) {
+        const userSnap = await getDoc(doc(db, 'users', u.uid));
+        if (userSnap.exists()) {
+          setUserProfile(userSnap.data());
+          setCurrentView('dashboard');
+        } else {
+          setCurrentView('register');
+        }
+      }
+    });
+  }, []);
+
+
+  useEffect(() => {
+    if (!user) return;
+    return onSnapshot(collection(db, 'reports'), (snap) => {
+      setReports(snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    });
+  }, [user]);
+
+
+  if (currentView === 'loading') return <div className="p-10 text-center">시스템 로딩 중...</div>;
+  if (currentView === 'register') return <RegisterForm user={user} setProfile={setUserProfile} setView={setCurrentView} />;
+
+
+  return (
+    <div className="min-h-screen bg-gray-100 p-4">
+      <header className="bg-slate-800 text-white p-4 rounded-xl mb-4 flex justify-between items-center">
+        <h1 className="font-bold text-lg">문학경기장 시설관리 시스템</h1>
+        <span>{userProfile?.name}님</span>
+      </header>
+
+
+      {activeTab === 'voc' ? (
+        <div className="space-y-4">
+          <button onClick={() => setCurrentView('form')} className="bg-blue-600 text-white p-3 rounded-lg w-full font-bold">신규 점검 등록</button>
+          {reports.map(r => (
+            <div key={r.id} className="bg-white p-4 rounded-lg shadow" onClick={() => {setSelectedReport(r); setCurrentView('detail')}}>
+              <p className="font-bold">{r.title}</p>
+              <p className="text-sm text-gray-500">{r.status}</p>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="text-center p-10 bg-white rounded-lg">캘린더 기능 예정</div>
+      )}
+
+
+      <nav className="fixed bottom-0 left-0 right-0 bg-white border-t p-4 flex justify-around">
+        <button onClick={() => setActiveTab('voc')}>목록</button>
+        <button onClick={() => setActiveTab('calendar')}>캘린더</button>
+      </nav>
+    </div>
+  );
+}
+
+
+function RegisterForm({ user, setProfile, setView }) {
+  const [name, setName] = useState('');
+  const save = async () => {
+    await setDoc(doc(db, 'users', user.uid), { name, uid: user.uid });
+    setProfile({ name });
+    setView('dashboard');
+  };
+  return (
+    <div className="p-6">
+      <input className="border p-2 w-full mb-4" placeholder="성함을 입력하세요" onChange={e => setName(e.target.value)} />
+      <button className="bg-blue-600 text-white w-full p-3 rounded" onClick={save}>시작하기</button>
+    </div>
+  );
+}
+
+
+function ReportForm({ userProfile, onSave, onCancel }) {
+  const [formData, setFormData] = useState({ title: '', status: '조치 예정', location: null });
+
+
+  const save = async () => {
+    await addDoc(collection(db, 'reports'), { ...formData, inspectorName: userProfile.name, createdAt: Date.now() });
+    onSave();
+  };
+
+
+  return (
+    <div className="p-4 bg-white">
+      <input className="border p-2 w-full mb-4" placeholder="제목" onChange={e => setFormData({...formData, title: e.target.value})} />
+      
+      <div className="h-64 bg-gray-200 relative mb-4 rounded-lg overflow-hidden border">
+        <iframe
+          src="https://maps.google.com/maps?q=인천+문학경기장&t=k&z=15&output=embed"
+          className="w-full h-full"
+        />
+        <div className="absolute inset-0 z-10" onClick={(e) => setFormData({...formData, location: {x: e.clientX, y: e.clientY}})}>
+           {formData.location && <MapPin className="text-red-600" style={{position: 'absolute', left: '50%', top: '50%'}} />}
+        </div>
+      </div>
+      
+      <button className="bg-green-600 text-white w-full p-3 rounded" onClick={save}>등록</button>
+      <button className="bg-gray-400 text-white w-full p-3 rounded mt-2" onClick={onCancel}>취소</button>
+    </div>
+  );
+}
+
+
+```
